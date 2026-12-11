@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MYDIGI | WhatsApp AI Assistant</title>
+<style>
+:root{--navy:#142b4a;--cream:#fbf7ee;--gold:#e6b84c;--ink:#263447;--muted:#6d7785;--line:#e7e1d5;--white:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--cream);color:var(--ink);font-family:Arial,Helvetica,sans-serif}
+header{background:var(--navy);color:white;padding:22px 18px}
+.wrap{max-width:850px;margin:auto;padding:0 16px}
+.brand{font-weight:800;letter-spacing:2px;font-size:22px}.sub{color:#e8d7a8;font-size:13px;margin-top:5px}
+main{max-width:850px;margin:26px auto;padding:0 16px}
+.panel{background:white;border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:16px;box-shadow:0 5px 20px #142b4a0b}
+h1{font-size:24px;margin:0 0 8px;color:var(--navy)}.intro{color:var(--muted);line-height:1.5;margin:0 0 18px}
+label{display:block;font-weight:700;font-size:13px;margin:14px 0 7px}
+input,textarea{width:100%;border:1px solid #d8dce2;border-radius:9px;padding:12px;font:inherit;color:var(--ink);background:#fff}
+textarea{min-height:105px;resize:vertical}input:focus,textarea:focus{outline:2px solid #e6b84c66;border-color:var(--gold)}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:220px}
+button{border:0;border-radius:9px;padding:12px 17px;font-weight:700;cursor:pointer}
+.primary{background:var(--navy);color:white}.secondary{background:#f1ead9;color:var(--navy)}button:disabled{opacity:.55;cursor:wait}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.status{font-size:13px;color:var(--muted);margin-top:10px;min-height:18px}
+.reply{white-space:pre-wrap;line-height:1.6;background:#fbfaf7;border:1px solid var(--line);border-radius:10px;padding:16px;min-height:90px}
+.small{font-size:12px;color:var(--muted);line-height:1.5}.config{background:#f8f5ed}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:12px 16px 28px}
+@media(max-width:560px){.panel{padding:16px}h1{font-size:21px}.row>*{min-width:100%}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div class="brand">MYDIGI</div><div class="sub">WhatsApp AI Message Assistant</div></div></header>
+<main>
+<section class="panel">
+<h1>Create a business WhatsApp message</h1>
+<p class="intro">Describe the business and what you want to communicate. Gemini will prepare a personalised message for you to review and copy.</p>
+
+<label for="business">Business / customer type</label>
+<input id="business" placeholder="e.g. Interior design business">
+
+<label for="context">MYDIGI services / business context</label>
+<textarea id="context">MYDIGI offers CRM setup, genuine lead generation, sales skills and payment automation.</textarea>
+
+<label for="request">What message do you want to create?</label>
+<textarea id="request" placeholder="e.g. Write a convincing Hinglish WhatsApp introduction for MYDIGI CRM."></textarea>
+
+<div class="actions">
+<button class="primary" id="generate">Generate WhatsApp Message</button>
+<button class="secondary" id="clear">Clear</button>
+</div>
+<div class="status" id="status" role="status"></div>
+</section>
+
+<section class="panel">
+<label>Generated message</label>
+<div class="reply" id="reply">Your generated WhatsApp message will appear here.</div>
+<div class="actions"><button class="secondary" id="copy" disabled>Copy message</button></div>
+</section>
+
+<section class="panel config">
+<strong>Connection settings</strong>
+<p class="small">Enter your Supabase project URL and the current agent secret. These are kept only in this page's memory and are not saved in the HTML file or browser storage. Do not share this page's secret with customers.</p>
+<label for="endpoint">Supabase Edge Function URL</label>
+<input id="endpoint" type="url" placeholder="https://YOUR-PROJECT-REF.supabase.co/functions/v1/whatsapp-engagement-agent" autocomplete="off">
+<label for="secret">Agent secret (x-agent-secret)</label>
+<input id="secret" type="password" placeholder="Enter your current WHATSAPP_AGENT_SECRET" autocomplete="off">
+</section>
+</main>
+<footer>MYDIGI · AI-assisted message drafting · Review every message before sending.</footer>
+<script>
+const $ = id => document.getElementById(id);
+let conversation = [];
+let lastReply = "";
+
+$("generate").addEventListener("click", async () => {
+  const endpoint = $("endpoint").value.trim();
+  const secret = $("secret").value;
+  const request = $("request").value.trim();
+  const business = $("business").value.trim();
+  const context = $("context").value.trim();
+
+  if (!endpoint || !secret || !request) {
+    $("status").textContent = "Enter the Supabase function URL, agent secret and message request.";
+    return;
+  }
+  try {
+    const parsed = new URL(endpoint);
+    if (parsed.protocol !== "https:") throw new Error("Use the HTTPS Supabase function URL.");
+  } catch (e) {
+    $("status").textContent = e.message || "Enter a valid Supabase function URL.";
+    return;
+  }
+
+  const btn = $("generate");
+  btn.disabled = true;
+  $("status").textContent = "Generating message…";
+  try {
+    const prompt = business ? `Business type: ${business}\nRequest: ${request}` : request;
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-agent-secret": secret
+      },
+      body: JSON.stringify({
+        action: "chat",
+        message: prompt,
+        history: conversation,
+        business_context: context
+      })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.success === false) {
+      throw new Error(data.error || data.message || `Request failed (${response.status}). Check the URL, secret and function logs.`);
+    }
+    const generated = data.reply || data.message;
+    if (!generated) throw new Error("The function responded, but no reply was returned. Check the deployed function response.");
+    lastReply = generated;
+    $("reply").textContent = generated;
+    $("copy").disabled = false;
+    conversation.push({role:"user", content:prompt}, {role:"model", content:generated});
+    conversation = conversation.slice(-12);
+    $("status").textContent = "Message generated successfully. Review it before sending.";
+  } catch (err) {
+    $("status").textContent = err.message || "Could not connect. Check your connection settings.";
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("copy").addEventListener("click", async () => {
+  if (!lastReply) return;
+  try {
+    await navigator.clipboard.writeText(lastReply);
+    $("status").textContent = "Message copied.";
+  } catch {
+    $("status").textContent = "Copy was blocked by this browser. Select the message and copy it manually.";
+  }
+});
+$("clear").addEventListener("click", () => {
+  $("request").value = "";
+  $("reply").textContent = "Your generated WhatsApp message will appear here.";
+  $("status").textContent = "";
+  $("copy").disabled = true;
+  lastReply = "";
+  conversation = [];
+});
+</script>
+</body>
+</html>
